@@ -485,14 +485,15 @@
 
   function buildSnowflakes() {
     snowflakes = [];
-    const count = state.heavySnow ? 210 : 85;
+    const isMobile = state.width < 640;
+    const count = isMobile ? (state.heavySnow ? 125 : 55) : (state.heavySnow ? 210 : 85);
     for (let i = 0; i < count; i++) {
       const depth = Math.random(); // 0 = far, 1 = close bokeh
       snowflakes.push({
         x: Math.random() * state.width,
         y: Math.random() * state.height,
         depth,
-        r: 1.0 + Math.pow(depth, 1.8) * 4.4,
+        r: 1.0 + Math.pow(depth, 1.8) * (isMobile ? 3.4 : 4.4),
         vy: 0.45 + depth * 1.65,
         vx: -0.25 + Math.random() * 0.5,
         swayAmp: 0.3 + depth * 0.9,
@@ -503,14 +504,49 @@
     }
   }
 
+  function measureSafeBounds() {
+    const h = state.height;
+    const w = state.width;
+    const compact = w < 760;
+    const topBar = document.querySelector('.top-bar');
+    const hintEl = document.getElementById('interaction-hint');
+    const dockEl = document.querySelector('.control-dock');
+
+    let safeTop = compact ? h * 0.23 : h * 0.14;
+    if (compact && topBar) {
+      const rect = topBar.getBoundingClientRect();
+      if (rect.height > 0) {
+        safeTop = Math.max(rect.bottom + 26, h * 0.20);
+      }
+    }
+
+    let safeBottom = h - (compact ? 145 : 108);
+    const bottomAnchor = (hintEl && hintEl.offsetParent !== null) ? hintEl : dockEl;
+    if (bottomAnchor) {
+      const rect = bottomAnchor.getBoundingClientRect();
+      if (rect.top > 0) {
+        safeBottom = rect.top - (compact ? 30 : 34);
+      }
+    }
+
+    state.safeTop = safeTop;
+    state.safeBottom = Math.max(safeTop + 170, safeBottom);
+  }
+
   function getTreeMetrics() {
     const w = state.width;
     const h = state.height;
     const compact = w < 760;
-    const treeHeight = Math.min(h * (compact ? 0.52 : 0.60), compact ? 420 : 540);
+    const topBound = state.safeTop ?? (compact ? h * 0.24 : h * 0.17);
+    const bottomBound = state.safeBottom ?? (h - (compact ? 148 : 112));
+    const availableH = Math.max(170, bottomBound - topBound);
+
+    const maxByWidth = (w * (compact ? 0.84 : 0.60)) / (2 * 0.38);
+    const maxCap = compact ? 430 : 540;
+    const treeHeight = Math.min(availableH * (compact ? 0.92 : 0.88), maxByWidth, maxCap);
     const treeBaseRadius = treeHeight * 0.37;
     const centerX = w * 0.5;
-    const apexY = h * (compact ? 0.25 : 0.19);
+    const apexY = topBound + (availableH - treeHeight) * (compact ? 0.42 : 0.46);
     const baseY = apexY + treeHeight;
     return { centerX, apexY, baseY, treeHeight, treeBaseRadius };
   }
@@ -660,32 +696,38 @@
     ctx.fill();
 
     // Cozy distant winter cabin on the right slope
-    if (w >= 620) {
-      const cx = w * 0.81;
-      const cy = horizonY - 12;
+    if (w >= 560) {
+      const cabinScale = w < 620 ? 0.68 : 1;
+      const cx = w * (w < 620 ? 0.86 : 0.81);
+      const cy = horizonY - 10 * cabinScale;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(cabinScale, cabinScale);
       // Cabin silhouette
       ctx.fillStyle = '#0c1b22';
-      ctx.fillRect(cx - 20, cy - 16, 40, 22);
+      ctx.fillRect(-20, -16, 40, 22);
       // Snow-covered pitched roof
       ctx.beginPath();
-      ctx.moveTo(cx - 26, cy - 14);
-      ctx.lineTo(cx, cy - 32);
-      ctx.lineTo(cx + 26, cy - 14);
+      ctx.moveTo(-26, -14);
+      ctx.lineTo(0, -32);
+      ctx.lineTo(26, -14);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = 'rgba(226, 240, 246, 0.75)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(cx - 25, cy - 14);
-      ctx.lineTo(cx, cy - 32);
-      ctx.lineTo(cx + 25, cy - 14);
+      ctx.moveTo(-25, -14);
+      ctx.lineTo(0, -32);
+      ctx.lineTo(25, -14);
       ctx.stroke();
 
       // Chimney & rising warm smoke
       ctx.fillStyle = '#0c1b22';
-      ctx.fillRect(cx + 9, cy - 31, 6, 12);
+      ctx.fillRect(9, -31, 6, 12);
+      ctx.restore();
+
       if (Math.random() < 0.045) {
-        smokePuffs.push({ x: cx + 12, y: cy - 34, r: 2.2, alpha: 0.28 });
+        smokePuffs.push({ x: cx + 12 * cabinScale, y: cy - 34 * cabinScale, r: 2.0 * cabinScale, alpha: 0.28 });
       }
       for (let i = smokePuffs.length - 1; i >= 0; i--) {
         const p = smokePuffs[i];
@@ -705,12 +747,16 @@
 
       // Warm glowing cabin windows
       const flicker = 0.86 + 0.14 * Math.sin(state.time * 4.5);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(cabinScale, cabinScale);
       ctx.fillStyle = `rgba(255, 206, 120, ${flicker})`;
       ctx.shadowColor = 'rgba(255, 194, 92, 0.85)';
       ctx.shadowBlur = 10;
-      ctx.fillRect(cx - 12, cy - 10, 7, 7);
-      ctx.fillRect(cx + 4, cy - 10, 7, 7);
+      ctx.fillRect(-12, -10, 7, 7);
+      ctx.fillRect(4, -10, 7, 7);
       ctx.shadowBlur = 0;
+      ctx.restore();
     }
 
     // Main snowy ground hill
@@ -770,8 +816,8 @@
   }
 
   function drawTrunk(metrics) {
-    const trunkW = Math.max(18, metrics.treeBaseRadius * 0.14);
-    const trunkH = Math.max(28, metrics.treeHeight * 0.09);
+    const trunkW = Math.max(16, metrics.treeBaseRadius * 0.14);
+    const trunkH = Math.max(24, metrics.treeHeight * 0.09);
     const x = metrics.centerX - trunkW * 0.5;
     const y = metrics.baseY - 10;
 
@@ -789,13 +835,14 @@
   function drawGiftBoxes(metrics) {
     giftHitboxes = [];
     const baseY = metrics.baseY + 24;
-    const spread = Math.min(metrics.treeBaseRadius * 0.86, 155);
-    const offsets = [-spread * 0.92, -spread * 0.36, spread * 0.38, spread * 0.92];
+    const giftScale = Math.max(0.74, Math.min(1, state.width / 440));
+    const maxSpread = Math.min(metrics.treeBaseRadius * 0.90, state.width * 0.38, 155);
+    const offsets = [-maxSpread * 0.94, -maxSpread * 0.36, maxSpread * 0.38, maxSpread * 0.94];
     const sizes = [
-      [34, 28],
-      [42, 32],
-      [38, 30],
-      [32, 26],
+      [34 * giftScale, 28 * giftScale],
+      [42 * giftScale, 32 * giftScale],
+      [38 * giftScale, 30 * giftScale],
+      [32 * giftScale, 26 * giftScale],
     ];
 
     GIFT_BLESSINGS.forEach((gift, idx) => {
@@ -803,9 +850,9 @@
       const isHovered = state.hoveredGiftIndex === idx;
       const bounce = isHovered ? -5 : Math.sin(state.time * 1.8 + idx) * 1.1;
       const gx = metrics.centerX + offsets[idx] - bw / 2;
-      const gy = baseY - bh + (idx === 1 || idx === 2 ? 7 : 0) + bounce;
+      const gy = baseY - bh + (idx === 1 || idx === 2 ? 7 * giftScale : 0) + bounce;
 
-      giftHitboxes.push({ x: gx - 6, y: gy - 12, w: bw + 12, h: bh + 18, index: idx });
+      giftHitboxes.push({ x: gx - 10, y: gy - 14, w: bw + 20, h: bh + 24, index: idx });
 
       ctx.save();
       // Soft ground shadow
@@ -1362,12 +1409,14 @@
    * UI Wiring: Themes, Music, Snow, Fireworks, Wishes, Gifts, Countdown
    * ========================================================================= */
   // Theme Switcher
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
   document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const choice = btn.getAttribute('data-theme-choice');
       if (!THEMES[choice]) return;
       state.themeKey = choice;
       document.body.setAttribute('data-theme', choice);
+      if (themeColorMeta) themeColorMeta.setAttribute('content', THEMES[choice].skyTop);
       document.querySelectorAll('[data-theme-choice]').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       const m = getTreeMetrics();
@@ -1430,7 +1479,9 @@
   document.getElementById('btn-open-wish').addEventListener('click', () => {
     copyFeedback.textContent = '';
     wishModal.hidden = false;
-    inputSender.focus();
+    if (window.innerWidth >= 760) {
+      inputSender.focus();
+    }
   });
 
   document.getElementById('wish-modal-close').addEventListener('click', () => {
@@ -1460,6 +1511,7 @@
     document.getElementById('hero-subtitle').textContent = `${message} — ${sender}`;
 
     wishModal.hidden = true;
+    measureSafeBounds();
     launchRisingLantern(sender, message);
     inputMessage.value = '';
   });
@@ -1564,24 +1616,33 @@
    * Resize & Initialization
    * ========================================================================= */
   function resize() {
-    state.width = window.innerWidth;
-    state.height = window.innerHeight;
+    const vv = window.visualViewport;
+    state.width = vv ? Math.round(vv.width) : window.innerWidth;
+    state.height = vv ? Math.round(vv.height) : window.innerHeight;
     state.dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     canvas.width = Math.floor(state.width * state.dpr);
     canvas.height = Math.floor(state.height * state.dpr);
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
 
+    measureSafeBounds();
     buildStars();
     buildSnowflakes();
   }
 
   window.addEventListener('resize', resize);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', resize);
+  }
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => measureSafeBounds());
+  }
 
   applyUrlGreeting();
   resize();
   buildTree();
   updateCountdown();
+  requestAnimationFrame(measureSafeBounds);
   setInterval(updateCountdown, 1000);
   requestAnimationFrame(render);
 })();
